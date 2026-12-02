@@ -132,6 +132,13 @@ No keys, no network, no telemetry.
 - An app button is mapped to its process by the UIA AutomationId
   (`Appid: <AppUserModelID>`), the implicit `{GUID}\…\app.exe` id, or the
   executable name; the window title is only the last-resort fallback.
+- A UWP app's button lives on `ApplicationFrameHost`'s `ApplicationFrameWindow`,
+  whose process owns no audio session. The frame is followed to the app process
+  it hosts — a child window on Windows 10 / early Windows 11, or the separate
+  top-level window the frame composes while it stays cloaked on recent
+  Windows 11 — so gestures reach the process that actually plays the sound
+  (Media Player, Photos, Clock, Settings, …). The frame's own AppUserModelID
+  names that app, which is also what the button and the audio session carry.
 - Audio sessions are matched by process id and by executable path: Chromium
   apps (Edge/Chrome) play audio in a renderer/utility process whose pid
   differs from the window's browser process. When neither matches, the

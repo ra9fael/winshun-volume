@@ -12,6 +12,7 @@
 // See resolveButtonTarget() in mouse_logic.cpp.
 #include "taskbar_resolver.h"
 
+#include "session_pick.h"
 #include "winshun.h"
 
 #include <appmodel.h>
@@ -19,6 +20,8 @@
 // UIAutomationCore.h's interfaces need the OLE accessibility declarations in
 // place first, or the SDK header fails to parse.
 #include <oleacc.h>
+#include <propsys.h>
+#include <shellapi.h>
 #include <uiautomationclient.h>
 
 #include <algorithm>
@@ -98,6 +101,95 @@ std::wstring appIdOf(DWORD pid)
     return appId;
 }
 
+// PKEY_AppUserModel_ID spelled out: the header that defines it (propkey.h) is not
+// part of every MinGW installation, and the value is part of the documented
+// shell property set.
+const PROPERTYKEY kPkeyAppUserModelId = {
+    { 0x9F4C2855, 0x9F79, 0x4B39, { 0xA8, 0xD0, 0xE1, 0xD4, 0x2D, 0xE1, 0xD5, 0xF3 } }, 5
+};
+
+// The AppUserModelID the shell groups a window under. For an ordinary window it
+// is the owning process's; for ApplicationFrameHost's ApplicationFrameWindow it
+// is the hosted app's, which is the same id the taskbar button and the app's
+// audio session carry.
+std::wstring windowAppId(HWND hwnd)
+{
+    IPropertyStore* store = nullptr;
+    if (FAILED(::SHGetPropertyStoreForWindow(hwnd, __uuidof(IPropertyStore),
+            reinterpret_cast<void**>(&store)))
+        || !store)
+        return {};
+    PROPVARIANT value;
+    ::PropVariantInit(&value);
+    std::wstring id;
+    if (SUCCEEDED(store->GetValue(kPkeyAppUserModelId, &value)) && value.vt == VT_LPWSTR
+        && value.pwszVal)
+        id = value.pwszVal;
+    ::PropVariantClear(&value);
+    store->Release();
+    return id;
+}
+
+struct PidLookup {
+    DWORD exclude = 0;
+    DWORD found = 0;
+};
+
+BOOL CALLBACK firstForeignChild(HWND hwnd, LPARAM lp)
+{
+    PidLookup& lookup = *reinterpret_cast<PidLookup*>(lp);
+    DWORD pid = 0;
+    ::GetWindowThreadProcessId(hwnd, &pid);
+    if (pid != 0 && pid != lookup.exclude) {
+        lookup.found = pid;
+        return FALSE;
+    }
+    return TRUE;
+}
+
+struct AppIdLookup {
+    std::wstring appId;
+    DWORD exclude = 0;
+    DWORD found = 0;
+};
+
+BOOL CALLBACK firstWindowOfApp(HWND hwnd, LPARAM lp)
+{
+    AppIdLookup& lookup = *reinterpret_cast<AppIdLookup*>(lp);
+    DWORD pid = 0;
+    ::GetWindowThreadProcessId(hwnd, &pid);
+    if (pid == 0 || pid == lookup.exclude)
+        return TRUE;
+    if (ciEqual(appIdOf(pid), lookup.appId)) {
+        lookup.found = pid;
+        return FALSE;
+    }
+    return TRUE;
+}
+
+// The app process behind an ApplicationFrameWindow. ApplicationFrameHost owns
+// the window that carries a UWP app's title and taskbar button, and that process
+// owns no audio session — its windows are only a title bar and an input sink.
+// The app itself is either a child window of the frame (Windows 10 and early
+// Windows 11) or a separate top-level window the frame composes while it stays
+// cloaked (recent Windows 11); either way it runs in the process the frame's
+// AppUserModelID names. 0 when the frame hosts nothing this can identify.
+DWORD hostedAppPid(HWND frame, DWORD framePid)
+{
+    PidLookup child { framePid, 0 };
+    ::EnumChildWindows(frame, &firstForeignChild, reinterpret_cast<LPARAM>(&child));
+    if (child.found)
+        return child.found;
+
+    AppIdLookup app;
+    app.appId = windowAppId(frame);
+    app.exclude = framePid;
+    if (app.appId.empty())
+        return 0;
+    ::EnumWindows(&firstWindowOfApp, reinterpret_cast<LPARAM>(&app));
+    return app.found;
+}
+
 // All visible top-level windows with a title, plus the owning process data.
 // Process properties are fetched once per pid, not once per window.
 std::vector<WindowInfo> collectWindows()
@@ -130,6 +222,18 @@ std::vector<WindowInfo> collectWindows()
         ::GetWindowThreadProcessId(hwnd, &pid);
         if (pid == 0)
             return TRUE;
+
+        // A UWP app's taskbar button sits on ApplicationFrameHost's frame window,
+        // whose process has no audio session. Follow it to the app process, so
+        // the button maps to the process that owns the sound.
+        wchar_t className[64] = {};
+        const int classLength =
+            ::GetClassNameW(hwnd, className, static_cast<int>(sizeof className / sizeof className[0]));
+        if (classLength != 0 && std::wstring(className, static_cast<std::size_t>(classLength))
+                == L"ApplicationFrameWindow") {
+            if (const DWORD hosted = hostedAppPid(hwnd, pid))
+                pid = hosted;
+        }
 
         auto it = c.cache->find(pid);
         if (it == c.cache->end()) {

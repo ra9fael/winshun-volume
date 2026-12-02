@@ -33,7 +33,7 @@ endif()
 target_include_directories(TaskbarVolume PRIVATE src)
 target_compile_definitions(TaskbarVolume PRIVATE
     UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN CRT_SECURE_NO_WARNINGS)
-target_link_libraries(TaskbarVolume PRIVATE ole32 oleaut32 uuid user32 gdi32 dwmapi)
+target_link_libraries(TaskbarVolume PRIVATE ole32 oleaut32 uuid user32 gdi32 dwmapi shell32)
 if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
     # A published plugin must run on machines without a MinGW toolchain:
     # link libstdc++/libgcc/winpthread into volume.exe.
