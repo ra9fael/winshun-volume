@@ -2,6 +2,19 @@
 
 [中文](CHANGELOG.md)
 
+## [0.1.9] - 2026-12-02
+
+### Fixed
+
+- Ctrl+wheel and Ctrl+click over a UWP app's taskbar button did nothing for
+  Media Player and other packaged apps: the button's window belongs to
+  `ApplicationFrameHost`, whose process owns no audio session, so the gesture
+  found no session and reported "no audio session". The window is now followed
+  to the app process it hosts — by the AppUserModelID the frame reports, through
+  a child window on Windows 10 / early Windows 11 and the separate top-level
+  window the frame composes on recent Windows 11 — so gestures control the app
+  that actually plays the sound.
+
 ## [0.1.8] - 2026-11-16
 
 ### Changed
