@@ -14,10 +14,7 @@ host locale (zh/en).
 <details>
 <summary>Show demo video</summary>
 
-<video controls preload="metadata" width="720">
-  <source src="https://github.com/user-attachments/assets/10d7b2a6-c770-4979-b027-ff39f0828e60">
-  <a href="https://github.com/user-attachments/assets/10d7b2a6-c770-4979-b027-ff39f0828e60">Open the demo video</a>
-</video>
+[▶ Open the demo video](https://github.com/user-attachments/assets/10d7b2a6-c770-4979-b027-ff39f0828e60)
 
 </details>
 

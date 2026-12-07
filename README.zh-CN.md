@@ -9,10 +9,7 @@
 <details>
 <summary>显示演示视频</summary>
 
-<video controls preload="metadata" width="720">
-  <source src="https://github.com/user-attachments/assets/10d7b2a6-c770-4979-b027-ff39f0828e60">
-  <a href="https://github.com/user-attachments/assets/10d7b2a6-c770-4979-b027-ff39f0828e60">打开演示视频</a>
-</video>
+[▶ 打开演示视频](https://github.com/user-attachments/assets/10d7b2a6-c770-4979-b027-ff39f0828e60)
 
 </details>
 
