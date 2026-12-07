@@ -7,6 +7,22 @@ mute. The `vol` keyword does the same thing from the keyboard.
 English code/comments per project convention; user-facing strings follow the
 host locale (zh/en).
 
+[中文说明](README.zh-CN.md)
+
+## Demo and control preview
+
+<details>
+<summary>Show demo video</summary>
+
+<video controls preload="metadata" width="720">
+  <source src="https://github.com/user-attachments/assets/10d7b2a6-c770-4979-b027-ff39f0828e60">
+  <a href="https://github.com/user-attachments/assets/10d7b2a6-c770-4979-b027-ff39f0828e60">Open the demo video</a>
+</video>
+
+</details>
+
+![TaskbarVolume control preview](https://github.com/user-attachments/assets/192f1fd5-0043-47d1-8975-4e54ef12fb17)
+
 ## Usage
 
 Mouse (only plain Ctrl is recognized; Alt/Win/Shift combos, simulated input
