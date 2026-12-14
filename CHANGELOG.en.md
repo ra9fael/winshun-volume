@@ -2,6 +2,18 @@
 
 [中文](CHANGELOG.md)
 
+## [0.1.10] - 2026-12-15
+
+### Fixed
+
+- Windows can silently remove the low-level mouse hook across a remote-session
+  reconnect, disconnect or host unlock, leaving Ctrl+click and Ctrl+wheel
+  gestures inactive while the plugin process remains alive. The hook is now
+  reinstalled after a session reconnect or unlock, and partial click and wheel
+  state is cleared at the session boundary.
+- The master-volume overlay keeps the output device name when the same device
+  is rebound after a session transition instead of falling back to "System volume".
+
 ## [0.1.9] - 2026-12-02
 
 ### Fixed

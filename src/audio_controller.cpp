@@ -418,12 +418,12 @@ private:
         m_device = device;
         m_endpoint = endpoint;
         m_deviceId = id;
+        m_deviceName = friendlyNameOf(device);
         // One line per device rather than per call: this is what tells a
         // "the plugin adjusts the wrong output" report apart from anything else
         // in plugins.log, without logging on every wheel notch.
         if (m_deviceId != m_loggedDeviceId) {
             m_loggedDeviceId = m_deviceId;
-            m_deviceName = friendlyNameOf(device);
             winshun::debug("TaskbarVolume: following output device "
                 + winshun::utf8(m_deviceName));
         }

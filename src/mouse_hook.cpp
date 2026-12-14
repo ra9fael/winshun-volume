@@ -3,6 +3,8 @@
 
 #include "winshun.h"
 
+#include <wtsapi32.h>
+
 #include <algorithm>
 #include <iterator>
 #include <string>
@@ -11,6 +13,32 @@ namespace tv {
 
 namespace {
 MouseHook* g_hook = nullptr; // exactly one instance per process
+constexpr UINT kReinstallMessage = WM_APP + 2;
+constexpr UINT_PTR kSessionTimer = 1;
+
+LRESULT CALLBACK sessionWindowProc(HWND hwnd, UINT message, WPARAM wp, LPARAM lp)
+{
+    switch (message) {
+    case WM_WTSSESSION_CHANGE:
+        switch (wp) {
+        case WTS_CONSOLE_CONNECT:
+        case WTS_REMOTE_CONNECT:
+        case WTS_SESSION_UNLOCK:
+            // Reconnect and unlock arrive in bursts while the desktop settles.
+            ::SetTimer(hwnd, kSessionTimer, 500, nullptr);
+            break;
+        }
+        return 0;
+    case WM_TIMER:
+        if (wp == kSessionTimer) {
+            ::KillTimer(hwnd, kSessionTimer);
+            ::PostThreadMessageW(::GetCurrentThreadId(), kReinstallMessage, 0, 0);
+        }
+        return 0;
+    default:
+        return ::DefWindowProcW(hwnd, message, wp, lp);
+    }
+}
 } // namespace
 
 bool MouseHook::start(SnapshotSource getSnapshot, ActionSink onAction)
@@ -44,7 +72,7 @@ void MouseHook::run()
 {
     m_threadId = ::GetCurrentThreadId();
     // Force the thread message queue into existence so stop() can post to it.
-    MSG msg;
+    MSG msg {};
     ::PeekMessageW(&msg, nullptr, WM_USER, WM_USER, PM_NOREMOVE);
 
     // Hook-thread-only state; reset here instead of in stop() so the stopping
@@ -55,41 +83,76 @@ void MouseHook::run()
     m_pendingTitle.clear();
     g_hook = this;
 
+    WNDCLASSW wc {};
+    wc.lpfnWndProc = sessionWindowProc;
+    wc.hInstance = ::GetModuleHandleW(nullptr);
+    wc.lpszClassName = L"TaskbarVolumeSessionWatcher";
+    ::RegisterClassW(&wc);
+    const HWND watcher = ::CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
+        wc.lpszClassName, L"", WS_POPUP, 0, 0, 0, 0, nullptr, nullptr, wc.hInstance, nullptr);
+    const bool sessionNotifications = watcher
+        && ::WTSRegisterSessionNotification(watcher, NOTIFY_FOR_THIS_SESSION);
+    if (!sessionNotifications)
+        winshun::debug("TaskbarVolume: session notifications unavailable; hook recovery disabled");
+
     // The installing thread must pump messages for the hook to fire. A failed
     // installation retries with backoff instead of giving up: a remote-session
     // reattach or a desktop switch can make SetWindowsHookExW fail once and
     // succeed seconds later, and a permanently gesture-less plugin is worse
     // than a slow retry.
     static constexpr int kBackoffMs[] = { 300, 1000, 5000, 30000 };
-    HHOOK hook = nullptr;
-    int attempt = 0;
-    while (m_running.load() && !hook) {
-        if (attempt > 0) {
-            const int wait = kBackoffMs[std::min<std::size_t>(
-                static_cast<std::size_t>(attempt) - 1, std::size(kBackoffMs) - 1)];
-            winshun::debug("TaskbarVolume: WH_MOUSE_LL install failed, retrying in "
-                + std::to_string(wait) + " ms");
-            // Sleep in slices so stop() is not delayed by a 30 s backoff.
-            for (int slept = 0; slept < wait && m_running.load(); slept += 100)
-                ::Sleep(100);
+    while (m_running.load()) {
+        HHOOK hook = nullptr;
+        int attempt = 0;
+        while (m_running.load() && !hook) {
+            if (attempt > 0) {
+                const int wait = kBackoffMs[std::min<std::size_t>(
+                    static_cast<std::size_t>(attempt) - 1, std::size(kBackoffMs) - 1)];
+                winshun::debug("TaskbarVolume: WH_MOUSE_LL install failed, retrying in "
+                    + std::to_string(wait) + " ms");
+                // Sleep in slices so stop() is not delayed by a 30 s backoff.
+                for (int slept = 0; slept < wait && m_running.load(); slept += 100)
+                    ::Sleep(100);
+            }
+            if (!m_running.load())
+                break;
+            hook = ::SetWindowsHookExW(WH_MOUSE_LL, &MouseHook::hookProcStatic,
+                ::GetModuleHandleW(nullptr), 0);
+            ++attempt;
         }
-        hook = ::SetWindowsHookExW(WH_MOUSE_LL, &MouseHook::hookProcStatic,
-            ::GetModuleHandleW(nullptr), 0);
-        ++attempt;
-    }
-    if (!hook) {
-        winshun::debug("TaskbarVolume: WH_MOUSE_LL not installed; gestures disabled");
-    } else {
+        if (!hook) {
+            winshun::debug("TaskbarVolume: WH_MOUSE_LL not installed; gestures disabled");
+            break;
+        }
         if (attempt > 1)
             winshun::debug("TaskbarVolume: WH_MOUSE_LL installed after "
                 + std::to_string(attempt) + " attempts");
+        bool reinstall = false;
         while (m_running.load()) {
             const BOOL got = ::GetMessageW(&msg, nullptr, 0, 0);
             if (got <= 0)
                 break;
+            if (msg.message == kReinstallMessage) {
+                reinstall = true;
+                winshun::debug("TaskbarVolume: reinstalling WH_MOUSE_LL after session recovery");
+                break;
+            }
+            ::TranslateMessage(&msg);
+            ::DispatchMessageW(&msg);
         }
         ::UnhookWindowsHookEx(hook);
+        // A session boundary cancels any partial gesture from the old desktop.
+        m_accum.reset();
+        m_tracker.reset();
+        m_pendingPid.reset();
+        m_pendingTitle.clear();
+        if (!reinstall)
+            break;
     }
+    if (sessionNotifications)
+        ::WTSUnRegisterSessionNotification(watcher);
+    if (watcher)
+        ::DestroyWindow(watcher);
     g_hook = nullptr;
     m_running.store(false);
 }
